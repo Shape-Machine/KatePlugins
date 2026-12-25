@@ -10,16 +10,20 @@
 #include <KTextEditor/View>
 #include <KXMLGUIClient>
 #include <KXMLGUIFactory>
+#include <KXmlGuiWindow>
 #include <kde_terminal_interface.h>
 
 #include <QAction>
 #include <QDir>
 #include <QFileInfo>
 #include <QIcon>
+#include <QKeyEvent>
+#include <QKeySequence>
 #include <QList>
 #include <QMessageBox>
 #include <QPointer>
 #include <QUrl>
+#include <QVariant>
 #include <QVBoxLayout>
 #include <QWidget>
 
@@ -28,6 +32,8 @@
 
 class TerminalInEditorView final : public QObject, public KXMLGUIClient
 {
+    Q_OBJECT
+
 public:
     explicit TerminalInEditorView(KTextEditor::MainWindow *mainWindow)
         : m_mainWindow(mainWindow)
@@ -54,17 +60,46 @@ public:
         }
     }
 
-private:
-    void openTerminal()
+private Q_SLOTS:
+    void allowKateTabShortcut(QKeyEvent *event, bool &overrideShortcut)
     {
-        QString directory = QDir::homePath();
-        if (auto *view = m_mainWindow->activeView()) {
-            const QUrl url = view->document()->url();
-            if (url.isLocalFile()) {
-                directory = QFileInfo(url.toLocalFile()).absolutePath();
+        const auto *window = qobject_cast<KXmlGuiWindow *>(m_mainWindow->window());
+        if (!window) {
+            return;
+        }
+
+        const QKeySequence keySequence(event->keyCombination());
+        for (const char *name : {"view_next_tab", "view_prev_tab"}) {
+            const auto *action = window->actionCollection()->action(QLatin1String(name));
+            if (action && action->isEnabled() && action->shortcuts().contains(keySequence)) {
+                overrideShortcut = false;
+                return;
+            }
+        }
+    }
+
+private:
+    QString startingDirectory() const
+    {
+        if (const auto *projectView = m_mainWindow->pluginView(QStringLiteral("kateprojectplugin"))) {
+            const QString projectDirectory = projectView->property("projectBaseDir").toString();
+            if (!projectDirectory.isEmpty() && QFileInfo(projectDirectory).isDir()) {
+                return projectDirectory;
             }
         }
 
+        if (const auto *view = m_mainWindow->activeView()) {
+            const QUrl url = view->document()->url();
+            if (url.isLocalFile()) {
+                return QFileInfo(url.toLocalFile()).absolutePath();
+            }
+        }
+        return QDir::homePath();
+    }
+
+    void openTerminal()
+    {
+        const QString directory = startingDirectory();
         auto tab = std::make_unique<QWidget>();
         const KPluginMetaData metadata(QStringLiteral("kf6/parts/konsolepart"));
         const auto result = KPluginFactory::instantiatePlugin<KParts::ReadOnlyPart>(metadata, tab.get());
@@ -76,6 +111,9 @@ private:
                                  i18n("Could not load the Konsole component. Check that Konsole is installed."));
             return;
         }
+
+        // Konsole exposes shortcut arbitration on the loaded KPart's meta-object.
+        connect(part, SIGNAL(overrideShortcut(QKeyEvent*,bool&)), this, SLOT(allowKateTabShortcut(QKeyEvent*,bool&)));
 
         auto *layout = new QVBoxLayout(tab.get());
         layout->setContentsMargins(0, 0, 0, 0);
