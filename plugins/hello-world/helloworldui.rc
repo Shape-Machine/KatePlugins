@@ -1,0 +1,9 @@
+<!DOCTYPE gui SYSTEM "kpartgui.dtd">
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<gui name="kateplugins_hello_world" version="1">
+    <MenuBar>
+        <Menu name="tools">
+            <Action name="kateplugins_hello_world_say_hello"/>
+        </Menu>
+    </MenuBar>
+</gui>
