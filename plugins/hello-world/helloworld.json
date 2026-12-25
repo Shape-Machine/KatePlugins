@@ -1,6 +1,6 @@
 {
     "KPlugin": {
-        "Name": "Hello World",
+        "Name": "Shape Machine Hello World",
         "Description": "Adds a greeting action to Kate for testing plugin installation.",
         "Icon": "help-about",
         "License": "GPL-2.0-or-later"

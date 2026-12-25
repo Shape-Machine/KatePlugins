@@ -1,3 +1,3 @@
-# Editor Tabs
+# Shape Machine Editor Tabs
 
-Reserved for the Kate Plugin for Editor Tabs. This directory will gain its build target and metadata when implementation begins.
+Reserved for the planned Kate plugin. This directory will gain its build target and metadata when implementation begins.

@@ -4,8 +4,8 @@ A collection of native plugins for the KDE Kate editor.
 
 | Plugin | Status |
 | --- | --- |
-| [Hello World](plugins/hello-world/) | Smoke test that adds a greeting action to Kate |
-| [Editor Tabs](plugins/editor-tabs/) | Planned |
+| [Shape Machine Hello World](plugins/hello-world/) | Smoke test that adds a greeting action to Kate |
+| [Shape Machine Editor Tabs](plugins/editor-tabs/) | Planned |
 
 ## Requirements
 
@@ -34,7 +34,7 @@ cmake --install build
 kate --startanon
 ```
 
-In Kate, open **Settings → Configure Kate → Plugins**, enable **Hello World**, and choose **Tools → Say Hello**.
+In Kate, open **Settings → Configure Kate → Plugins**, enable **Shape Machine Hello World**, and choose **Tools → Say Hello**.
 
 ## License
 

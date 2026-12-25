@@ -19,7 +19,7 @@ public:
         auto *action = actionCollection()->addAction(QStringLiteral("kateplugins_hello_world_say_hello"));
         action->setText(i18n("Say Hello"));
         connect(action, &QAction::triggered, this, [mainWindow] {
-            QMessageBox::information(mainWindow->window(), i18n("Hello World"), i18n("Hello, Kate!"));
+            QMessageBox::information(mainWindow->window(), i18n("Shape Machine Hello World"), i18n("Hello, Kate!"));
         });
 
         setXMLFile(QStringLiteral(":/kateplugins/hello-world/helloworldui.rc"));
