@@ -4,4 +4,6 @@ Follow the [build and install instructions](../../README.md#build-and-install) a
 
 Choose **Tools → New Editor Terminal Tab** to open and focus a shell alongside your files in the active split. Each shell starts in the active Kate project's root, including when you open a folder from the command line with the Projects plugin enabled. With no active project, it uses the active local file's directory or, if there is no local file, your home directory.
 
+Terminal tabs show the terminal icon at an idle prompt and add the foreground process name while a command runs. With a terminal tab active, choose **Rename Terminal Tab…** from Tools or the command palette to set a custom title. Leave the title blank to resume automatic titles.
+
 Assign a shortcut to **New Editor Terminal Tab** in **Settings → Configure Keyboard Shortcuts**. Kate's **Next Tab** and **Previous Tab** shortcuts also work while the terminal has focus. Close a terminal tab with its close button or type `exit` at the shell prompt. Disabling the plugin closes its terminal tabs.

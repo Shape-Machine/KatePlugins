@@ -17,11 +17,15 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QIcon>
+#include <QInputDialog>
 #include <QKeyEvent>
 #include <QKeySequence>
+#include <QLineEdit>
 #include <QList>
 #include <QMessageBox>
 #include <QPointer>
+#include <QTabWidget>
+#include <QTimer>
 #include <QUrl>
 #include <QVariant>
 #include <QVBoxLayout>
@@ -29,6 +33,60 @@
 
 #include <memory>
 #include <utility>
+
+class TerminalTab final : public QWidget
+{
+    Q_OBJECT
+
+public:
+    void setTerminalPart(KParts::ReadOnlyPart *part)
+    {
+        auto *layout = new QVBoxLayout(this);
+        layout->setContentsMargins(0, 0, 0, 0);
+        layout->addWidget(part->widget());
+        setFocusProxy(part->widget());
+        setWindowIcon(QIcon::fromTheme(QStringLiteral("utilities-terminal")));
+
+        m_part = part;
+        m_titleTimer.setInterval(500);
+        connect(&m_titleTimer, &QTimer::timeout, this, &TerminalTab::updateAutomaticTitle);
+        connect(part, &QObject::destroyed, &m_titleTimer, &QTimer::stop);
+        m_titleTimer.start();
+    }
+
+    void setCustomTitle(const QString &title)
+    {
+        const QString customTitle = title.trimmed();
+        if (customTitle.isEmpty()) {
+            updateAutomaticTitle();
+            if (m_part) {
+                m_titleTimer.start();
+            }
+        } else {
+            m_titleTimer.stop();
+            setWindowTitle(customTitle);
+        }
+    }
+
+private:
+    void updateAutomaticTitle()
+    {
+        if (!m_part) {
+            return;
+        }
+        // The last Konsole session can disappear before its KPart is deleted.
+        if (const auto *tabs = qobject_cast<QTabWidget *>(m_part->widget()); tabs && tabs->count() == 0) {
+            return;
+        }
+        const auto title = qobject_cast<TerminalInterface *>(m_part.data())->foregroundProcessName().simplified();
+        if (title != windowTitle()) {
+            setWindowTitle(title);
+        }
+    }
+
+    QPointer<KParts::ReadOnlyPart> m_part;
+    QTimer m_titleTimer;
+};
 
 class TerminalInEditorView final : public QObject, public KXMLGUIClient
 {
@@ -43,6 +101,13 @@ public:
         action->setText(i18n("New Editor Terminal Tab"));
         action->setIcon(QIcon::fromTheme(QStringLiteral("utilities-terminal")));
         connect(action, &QAction::triggered, this, &TerminalInEditorView::openTerminal);
+
+        m_renameAction = actionCollection()->addAction(QStringLiteral("kateplugins_editor_tabs_rename_terminal"));
+        m_renameAction->setText(i18n("Rename Terminal Tab…"));
+        m_renameAction->setEnabled(false);
+        connect(m_renameAction, &QAction::triggered, this, &TerminalInEditorView::renameTerminal);
+        connect(m_mainWindow, &KTextEditor::MainWindow::viewChanged, this, &TerminalInEditorView::updateRenameAction);
+        connect(m_mainWindow, &KTextEditor::MainWindow::widgetRemoved, this, &TerminalInEditorView::updateRenameAction, Qt::QueuedConnection);
 
         setXMLFile(QStringLiteral(":/kateplugins/terminal-in-editor/terminalineditorui.rc"));
         m_mainWindow->guiFactory()->addClient(this);
@@ -79,6 +144,30 @@ private Q_SLOTS:
     }
 
 private:
+    void updateRenameAction()
+    {
+        m_renameAction->setEnabled(qobject_cast<TerminalTab *>(m_mainWindow->activeWidget()));
+    }
+
+    void renameTerminal()
+    {
+        const QPointer<TerminalTab> tab(qobject_cast<TerminalTab *>(m_mainWindow->activeWidget()));
+        if (!tab) {
+            return;
+        }
+
+        bool accepted = false;
+        const QString title = QInputDialog::getText(m_mainWindow->window(),
+                                                    i18n("Rename Terminal Tab"),
+                                                    i18n("Title (leave blank for automatic titles)"),
+                                                    QLineEdit::Normal,
+                                                    tab->windowTitle(),
+                                                    &accepted);
+        if (accepted && tab) {
+            tab->setCustomTitle(title);
+        }
+    }
+
     QString startingDirectory() const
     {
         if (const auto *projectView = m_mainWindow->pluginView(QStringLiteral("kateprojectplugin"))) {
@@ -100,7 +189,7 @@ private:
     void openTerminal()
     {
         const QString directory = startingDirectory();
-        auto tab = std::make_unique<QWidget>();
+        auto tab = std::make_unique<TerminalTab>();
         const KPluginMetaData metadata(QStringLiteral("kf6/parts/konsolepart"));
         const auto result = KPluginFactory::instantiatePlugin<KParts::ReadOnlyPart>(metadata, tab.get());
         auto *part = result.plugin;
@@ -115,12 +204,7 @@ private:
         // Konsole exposes shortcut arbitration on the loaded KPart's meta-object.
         connect(part, SIGNAL(overrideShortcut(QKeyEvent*,bool&)), this, SLOT(allowKateTabShortcut(QKeyEvent*,bool&)));
 
-        auto *layout = new QVBoxLayout(tab.get());
-        layout->setContentsMargins(0, 0, 0, 0);
-        layout->addWidget(part->widget());
-        tab->setFocusProxy(part->widget());
-        tab->setWindowTitle(i18n("Terminal %1", m_nextTerminal));
-        tab->setWindowIcon(QIcon::fromTheme(QStringLiteral("utilities-terminal")));
+        tab->setTerminalPart(part);
 
         if (!m_mainWindow->addWidget(tab.get())) {
             QMessageBox::warning(m_mainWindow->window(),
@@ -134,7 +218,6 @@ private:
             return item.isNull();
         });
         m_terminalTabs.append(terminalTab);
-        ++m_nextTerminal;
 
         // Konsole deletes the part after the shell exits. Let it finish before closing the Kate tab.
         connect(
@@ -150,11 +233,12 @@ private:
 
         terminal->showShellInDir(directory);
         terminalTab->setFocus();
+        updateRenameAction();
     }
 
     KTextEditor::MainWindow *const m_mainWindow;
     QList<QPointer<QWidget>> m_terminalTabs;
-    int m_nextTerminal = 1;
+    QAction *m_renameAction;
 };
 
 class TerminalInEditorPlugin final : public KTextEditor::Plugin
