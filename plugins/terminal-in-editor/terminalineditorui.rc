@@ -1,0 +1,9 @@
+<!DOCTYPE gui SYSTEM "kpartgui.dtd">
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<gui name="kateplugins_editor_tabs" version="1">
+    <MenuBar>
+        <Menu name="tools">
+            <Action name="kateplugins_editor_tabs_new_terminal"/>
+        </Menu>
+    </MenuBar>
+</gui>

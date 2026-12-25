@@ -18,6 +18,7 @@ function(install_kate_plugin target)
 endfunction()
 
 add_subdirectory(plugins/hello-world)
+add_subdirectory(plugins/terminal-in-editor)
 
 get_property(plugin_files GLOBAL PROPERTY KATE_PLUGIN_FILES)
 list(JOIN plugin_files "\n" plugin_files)

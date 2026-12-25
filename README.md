@@ -5,13 +5,13 @@ A collection of native plugins for the KDE Kate editor.
 | Plugin | Status |
 | --- | --- |
 | [Shape Machine Hello World](plugins/hello-world/) | Smoke test that adds a greeting action to Kate |
-| [Shape Machine Editor Tabs](plugins/editor-tabs/) | Planned |
+| [Shape Machine Terminal in Editor](plugins/terminal-in-editor/) | Opens Konsole terminals in the editor tab bar |
 
 ## Requirements
 
-Use a Qt 6 / KDE Frameworks 6 build of Kate and matching development libraries. Building requires a C++17 compiler, CMake 3.22+, Extra CMake Modules 6+, Qt 6.5+ Widgets, and KF6 6.0+ CoreAddons, I18n, TextEditor, and XmlGui. The Makefile requires GNU Make.
+Use a Qt 6 / KDE Frameworks 6 build of Kate and matching development libraries. Building requires a C++17 compiler, CMake 3.22+, Extra CMake Modules 6+, Qt 6.5+ Widgets, and KF6 6.0+ CoreAddons, I18n, Parts, TextEditor, and XmlGui. The Makefile requires GNU Make.
 
-On Arch Linux or CachyOS, the packages are `kate`, `gcc`, `cmake`, `make`, `extra-cmake-modules`, `qt6-base`, `kcoreaddons`, `ki18n`, `ktexteditor`, and `kxmlgui`.
+On Arch Linux or CachyOS, the packages are `kate`, `gcc`, `cmake`, `make`, `extra-cmake-modules`, `qt6-base`, `kcoreaddons`, `ki18n`, `kparts`, `ktexteditor`, and `kxmlgui`. Terminal in Editor uses `konsole` at runtime.
 
 ## Build and install
 

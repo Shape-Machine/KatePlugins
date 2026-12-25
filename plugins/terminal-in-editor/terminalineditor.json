@@ -1,0 +1,8 @@
+{
+    "KPlugin": {
+        "Name": "Shape Machine Terminal in Editor",
+        "Description": "Opens Konsole terminals in editor tabs.",
+        "Icon": "utilities-terminal",
+        "License": "GPL-2.0-or-later"
+    }
+}
