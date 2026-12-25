@@ -5,5 +5,5 @@
 - Keep plugins independent. Add shared code once multiple plugins need it. Keep small plugins flat and add subdirectories when there is enough code to warrant them.
 - Prefix every plugin display name in Kate with `Shape Machine `. Use the same name in documentation and when the plugin name appears in its UI.
 - Shape Machine Hello World is the installation and lifecycle smoke test. Shape Machine Editor Tabs is reserved for future implementation.
-- CMake defines the build and install rules. The Makefile wraps them for local use and defaults to an install under `build/install`. Keep the root plugin index and build instructions current.
+- Register each plugin with `install_kate_plugin()` so CMake tracks its installed path. The Makefile installs to the system Qt plugin directory, uninstalls existing copies before replacement, and supports `DESTDIR` staging. Keep the root plugin index and build instructions current.
 - Verify build and staged installation before calling changes done. For UI changes, exercise activation, the feature, and deactivation in Kate when possible.

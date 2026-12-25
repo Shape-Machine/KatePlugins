@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 add_library(kateplugins_hello_world MODULE helloworld.cpp)
 set_target_properties(kateplugins_hello_world PROPERTIES PREFIX "")
-install(TARGETS kateplugins_hello_world DESTINATION "${KDE_INSTALL_PLUGINDIR}/kf6/ktexteditor")
+install_kate_plugin(kateplugins_hello_world)
 
 qt_add_resources(kateplugins_hello_world hello_world_ui
     PREFIX "/kateplugins/hello-world"

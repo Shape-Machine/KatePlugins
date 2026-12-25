@@ -13,39 +13,20 @@ Use a Qt 6 / KDE Frameworks 6 build of Kate and matching development libraries. 
 
 On Arch Linux or CachyOS, the packages are `kate`, `gcc`, `cmake`, `make`, `extra-cmake-modules`, `qt6-base`, `kcoreaddons`, `ki18n`, `ktexteditor`, and `kxmlgui`.
 
-## Local workflow
+## Build and install
 
 | Command | Result |
 | --- | --- |
 | `make` | Configure and build in `build/` |
-| `make install` | Build and install under `build/install/` |
-| `make run` | Install and open a fresh Kate instance with the local plugin path |
+| `make install` | Build, uninstall any existing copies of these plugins, and install to the system Qt plugin directory |
+| `make uninstall` | Remove the installed plugins from this project |
 | `make clean` | Clean compiled outputs in the configured build directory |
 
-Override `BUILD_DIR`, `PREFIX`, `KATE`, or `CMAKE_ARGS` on the command line. For example, `make run BUILD_DIR=build/debug CMAKE_ARGS=-DCMAKE_BUILD_TYPE=Debug`.
+Installation and removal use `sudo` for system writes. On CachyOS, the plugins are installed under `/usr/lib/qt6/plugins/kf6/ktexteditor/`.
 
-The same workflow is available directly through CMake.
+Quit all Kate instances after installing or removing plugins and reopen Kate from the application menu. To try the installed plugin, open **Settings → Configure Kate → Plugins**, enable **Shape Machine Hello World**, and choose **Tools → Say Hello**.
 
-```sh
-cmake -S . -B build -DCMAKE_INSTALL_PREFIX="$PWD/build/install"
-cmake --build build --parallel
-cmake --install build
-. build/prefix.sh
-kate --startanon
-```
-
-In Kate, open **Settings → Configure Kate → Plugins**, enable **Shape Machine Hello World**, and choose **Tools → Say Hello**.
-
-## Installing for the desktop launcher on CachyOS
-
-`make run` starts the system Kate with the build directory's local plugin path. To make the plugin available when you open Kate from the application menu or run `kate` directly, install it into the system Qt plugin directory.
-
-```sh
-make BUILD_DIR=build/system PREFIX=/usr CMAKE_ARGS=-DKDE_INSTALL_USE_QT_SYS_PATHS=ON
-sudo cmake --install build/system
-```
-
-On CachyOS, this installs Hello World under `/usr/lib/qt6/plugins/kf6/ktexteditor/`. Quit all Kate instances, reopen Kate, and enable **Shape Machine Hello World** under **Settings → Configure Kate → Plugins** in the session where you want to use it.
+Use `BUILD_DIR` and `CMAKE_ARGS` to customize the build. For an unprivileged staged install, set `DESTDIR` to an absolute staging directory and use the same value for uninstall.
 
 ## License
 
