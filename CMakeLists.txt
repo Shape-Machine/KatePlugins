@@ -19,6 +19,7 @@ endfunction()
 
 add_subdirectory(plugins/hello-world)
 add_subdirectory(plugins/terminal-in-editor)
+add_subdirectory(plugins/git-gracious)
 
 get_property(plugin_files GLOBAL PROPERTY KATE_PLUGIN_FILES)
 list(JOIN plugin_files "\n" plugin_files)

@@ -1,0 +1,8 @@
+{
+    "KPlugin": {
+        "Name": "Shape Machine Git Gracious",
+        "Description": "Shows and manages Git changes for repositories in the current folder.",
+        "Icon": "vcs-normal",
+        "License": "GPL-2.0-or-later"
+    }
+}
