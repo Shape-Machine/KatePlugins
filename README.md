@@ -5,7 +5,7 @@ A collection of native plugins for the KDE Kate editor.
 | Plugin | Status |
 | --- | --- |
 | [Shape Machine Hello World](plugins/hello-world/) | Smoke test that adds a greeting action to Kate |
-| [Shape Machine Terminal in Editor](plugins/terminal-in-editor/) | Opens Konsole terminals in the editor tab bar |
+| [Shape Machine Terminal in Editor](plugins/terminal-in-editor/) | Opens Konsole terminals in editor tabs from Kate’s current Filesystem folder |
 | [Shape Machine Git Gracious](plugins/git-gracious/) | Shows Git changes across repositories and supports diffs, staging, and commits |
 
 ## Requirements

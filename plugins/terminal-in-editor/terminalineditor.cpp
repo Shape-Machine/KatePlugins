@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <KActionCollection>
+#include <KConfig>
+#include <KConfigGroup>
 #include <KLocalizedString>
 #include <KParts/ReadOnlyPart>
 #include <KPluginFactory>
 #include <KTextEditor/Document>
 #include <KTextEditor/MainWindow>
 #include <KTextEditor/Plugin>
+#include <KTextEditor/SessionConfigInterface>
 #include <KTextEditor/View>
 #include <KXMLGUIClient>
 #include <KXMLGUIFactory>
@@ -27,7 +30,6 @@
 #include <QTabWidget>
 #include <QTimer>
 #include <QUrl>
-#include <QVariant>
 #include <QVBoxLayout>
 #include <QWidget>
 
@@ -170,10 +172,18 @@ private:
 
     QString startingDirectory() const
     {
-        if (const auto *projectView = m_mainWindow->pluginView(QStringLiteral("kateprojectplugin"))) {
-            const QString projectDirectory = projectView->property("projectBaseDir").toString();
-            if (!projectDirectory.isEmpty() && QFileInfo(projectDirectory).isDir()) {
-                return projectDirectory;
+        auto *browserView = m_mainWindow->pluginView(QStringLiteral("katefilebrowserplugin"));
+        if (auto *session = qobject_cast<KTextEditor::SessionConfigInterface *>(browserView)) {
+            // Snapshot the live browser location without writing to Kate's session file.
+            KConfig config(QString(), KConfig::SimpleConfig);
+            auto group = config.group(QStringLiteral("Filesystem"));
+            session->writeSessionConfig(group);
+            const QUrl url = group.readEntry("location", QUrl());
+            if (url.isLocalFile()) {
+                const QString directory = url.toLocalFile();
+                if (QFileInfo(directory).isDir()) {
+                    return directory;
+                }
             }
         }
 
