@@ -160,7 +160,7 @@ public:
     GitGraciousView(KTextEditor::Plugin *plugin, KTextEditor::MainWindow *window)
         : m_window(window)
         , m_panel(window->createToolView(plugin, QStringLiteral("kateplugins_git_gracious"),
-                                         KTextEditor::MainWindow::Left, QIcon::fromTheme(QStringLiteral("vcs-normal")), pluginName()))
+                                         KTextEditor::MainWindow::Left, QIcon::fromTheme(QStringLiteral("vcs-branch")), i18n("Git Gracious")))
     {
         if (!m_panel) {
             return;

@@ -1,6 +1,6 @@
 # Shape Machine Git Gracious
 
-Enable **Shape Machine Git Gracious** in **Settings → Configure Kate → Plugins**, then open its panel in Kate’s sidebar. The plugin runs the system `git` and uses Git’s existing configuration, identity, hooks, and signing settings.
+Enable **Shape Machine Git Gracious** in **Settings → Configure Kate → Plugins**, then open **Git Gracious** in Kate’s sidebar. The plugin runs the system `git` and uses Git’s existing configuration, identity, hooks, and signing settings.
 
 Click **Select Repository Folder…** in the toolbar and choose a Git worktree root or a folder containing worktrees. Worktrees appear as separate top-level rows, including worktrees nested on disk. Each row shows the checked-out branch and has sections for **Staged**, **Unstaged**, **Untracked**, and **Conflicts**. Files show their names first, with repository-relative directories beside them and compact Git status codes at the right. Hover a row for its full path or status. The selection applies to the current panel until you choose another folder or close the Kate window. With the panel visible, Git status updates periodically. Use **Refresh** to discover newly added or removed repositories.
 
