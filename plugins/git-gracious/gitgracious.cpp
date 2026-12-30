@@ -187,6 +187,12 @@ public:
         m_stage = toolbar->addAction(QIcon::fromTheme(QStringLiteral("list-add")), i18n("Stage"), this, [this] { changeIndex(true); });
         m_unstage = toolbar->addAction(QIcon::fromTheme(QStringLiteral("list-remove")), i18n("Unstage"), this, [this] { changeIndex(false); });
         m_commit = toolbar->addAction(QIcon::fromTheme(QStringLiteral("vcs-commit")), i18n("Commit…"), this, [this] { commit(); });
+        m_history = toolbar->addAction(QIcon::fromTheme(QStringLiteral("view-history"), QIcon::fromTheme(QStringLiteral("document-open-recent"))),
+                                       i18n("Show History"), this, [this] {
+            if (const auto *item = historyItem()) {
+                openHistory(itemRoot(item), item->data(0, PathRole).toByteArray());
+            }
+        });
         m_refresh = toolbar->addAction(QIcon::fromTheme(QStringLiteral("view-refresh")), i18n("Refresh"), this, [this] {
             refreshPanel();
         });
@@ -572,6 +578,16 @@ private:
         return 0;
     }
 
+    const QTreeWidgetItem *historyItem() const
+    {
+        const auto items = m_tree->selectedItems();
+        if (items.size() != 1) {
+            return nullptr;
+        }
+        const auto *item = items.first();
+        return itemGroup(item) == Group::Repository || !item->data(0, PathRole).toByteArray().isEmpty() ? item : nullptr;
+    }
+
     void updateActions()
     {
         const Selection chosen = selection();
@@ -579,6 +595,7 @@ private:
         m_stage->setEnabled(ready && !chosen.stage.isEmpty());
         m_unstage->setEnabled(ready && !chosen.unstage.isEmpty());
         m_commit->setEnabled(ready && stagedCount(chosen.root) > 0);
+        m_history->setEnabled(!m_command && historyItem());
         m_refresh->setEnabled(!m_command);
         m_currentFileHistory->setEnabled(!m_command);
     }
@@ -869,6 +886,7 @@ private:
     QAction *m_stage = nullptr;
     QAction *m_unstage = nullptr;
     QAction *m_commit = nullptr;
+    QAction *m_history = nullptr;
     QAction *m_refresh = nullptr;
     QAction *m_currentFileHistory = nullptr;
     QProcess *m_command = nullptr;
