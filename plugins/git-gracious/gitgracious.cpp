@@ -1,15 +1,22 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "commitdialog.h"
 #include "diffwidget.h"
 #include "foldermenu.h"
 #include "gitstatus.h"
+#include "historywidget.h"
 
+#include <KActionCollection>
 #include <KColorScheme>
 #include <KLocalizedString>
 #include <KPluginFactory>
+#include <KTextEditor/Document>
 #include <KTextEditor/MainWindow>
 #include <KTextEditor/Plugin>
+#include <KTextEditor/View>
 #include <KToolBar>
+#include <KXMLGUIClient>
+#include <KXMLGUIFactory>
 
 #include <QApplication>
 #include <QDir>
@@ -19,7 +26,6 @@
 #include <QFutureWatcher>
 #include <QHash>
 #include <QHeaderView>
-#include <QInputDialog>
 #include <QLabel>
 #include <QMenu>
 #include <QMessageBox>
@@ -29,6 +35,7 @@
 #include <QScrollBar>
 #include <QSet>
 #include <QSignalBlocker>
+#include <QStackedWidget>
 #include <QStyle>
 #include <QStyledItemDelegate>
 #include <QTimer>
@@ -90,15 +97,6 @@ QString changeName(char code)
     }
 }
 
-QString displayPath(const QByteArray &path)
-{
-    QString name = QString::fromUtf8(path);
-    name.replace(QLatin1Char('\n'), QStringLiteral("\\n"));
-    name.replace(QLatin1Char('\r'), QStringLiteral("\\r"));
-    name.replace(QLatin1Char('\t'), QStringLiteral("\\t"));
-    return name;
-}
-
 QByteArray itemKey(const QTreeWidgetItem *item)
 {
     return itemRoot(item).toUtf8() + '\0' + QByteArray::number(static_cast<int>(itemGroup(item))) + '\0'
@@ -154,7 +152,7 @@ public:
     }
 };
 
-class GitGraciousView final : public QObject
+class GitGraciousView final : public QObject, public KXMLGUIClient
 {
 public:
     GitGraciousView(KTextEditor::Plugin *plugin, KTextEditor::MainWindow *window)
@@ -189,11 +187,13 @@ public:
         m_stage = toolbar->addAction(QIcon::fromTheme(QStringLiteral("list-add")), i18n("Stage"), this, [this] { changeIndex(true); });
         m_unstage = toolbar->addAction(QIcon::fromTheme(QStringLiteral("list-remove")), i18n("Unstage"), this, [this] { changeIndex(false); });
         m_commit = toolbar->addAction(QIcon::fromTheme(QStringLiteral("vcs-commit")), i18n("Commit…"), this, [this] { commit(); });
-        m_refresh = toolbar->addAction(QIcon::fromTheme(QStringLiteral("view-refresh")), i18n("Refresh"), this, [this] { refresh(true); });
-        m_refresh->setToolTip(i18n("Refresh and discover repositories"));
+        m_refresh = toolbar->addAction(QIcon::fromTheme(QStringLiteral("view-refresh")), i18n("Refresh"), this, [this] {
+            refreshPanel();
+        });
         layout->addWidget(toolbar);
 
-        m_tree = new QTreeWidget(content);
+        m_pages = new QStackedWidget(content);
+        m_tree = new QTreeWidget(m_pages);
         m_tree->setHeaderLabels({i18n("Repository / File"), i18n("Status")});
         m_tree->header()->setStretchLastSection(false);
         m_tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
@@ -205,7 +205,10 @@ public:
         m_tree->setUniformRowHeights(true);
         m_tree->setSelectionMode(QAbstractItemView::ExtendedSelection);
         m_tree->setContextMenuPolicy(Qt::CustomContextMenu);
-        layout->addWidget(m_tree, 1);
+        m_pages->addWidget(m_tree);
+        m_folderList = new FolderList(m_pages, [this](const QString &folder) { openFolder(folder); });
+        m_pages->addWidget(m_folderList);
+        layout->addWidget(m_pages, 1);
 
         m_status = new QLabel(content);
         m_status->setTextFormat(Qt::PlainText);
@@ -213,12 +216,21 @@ public:
         m_status->setMargin(4);
         layout->addWidget(m_status);
 
+        m_currentFileHistory = actionCollection()->addAction(QStringLiteral("kateplugins_git_gracious_current_file_history"));
+        m_currentFileHistory->setText(i18n("Show History for Current File"));
+        connect(m_currentFileHistory, &QAction::triggered, this, &GitGraciousView::showCurrentFileHistory);
+        setXMLFile(QStringLiteral(":/kateplugins/git-gracious/gitgraciousui.rc"));
+        if (auto *guiFactory = m_window->guiFactory()) {
+            guiFactory->addClient(this);
+        }
+
         m_panel->installEventFilter(this);
         connect(&m_poll, &QTimer::timeout, this, [this] { refresh(false); });
         m_poll.start(2500);
         connect(&m_scan, &QFutureWatcher<Snapshot>::finished, this, [this] { finishRefresh(); });
         connect(m_window, &KTextEditor::MainWindow::widgetRemoved, this, [this](QWidget *widget) {
             m_diffTabs.removeIf([widget](auto it) { return !it.value() || it.value() == widget; });
+            m_historyTabs.removeIf([widget](auto it) { return !it.value() || it.value() == widget; });
         });
         connect(m_tree, &QTreeWidget::itemSelectionChanged, this, [this] { updateActions(); });
         connect(m_tree, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem *item) { showDiff(item); });
@@ -242,8 +254,17 @@ public:
 
     ~GitGraciousView() override
     {
+        if (factory()) {
+            factory()->removeClient(this);
+        }
         if (m_command) {
             disconnect(m_command, nullptr, this, nullptr);
+        }
+        const auto histories = std::exchange(m_historyTabs, {});
+        for (const auto &tab : histories) {
+            if (tab) {
+                m_window->removeWidget(tab);
+            }
         }
         const auto tabs = std::exchange(m_diffTabs, {});
         for (const auto &tab : tabs) {
@@ -258,7 +279,7 @@ private:
     bool eventFilter(QObject *watched, QEvent *event) override
     {
         if (watched == m_panel && event->type() == QEvent::Show) {
-            QTimer::singleShot(0, this, [this] { refresh(true); });
+            QTimer::singleShot(0, this, &GitGraciousView::refreshPanel);
         }
         return QObject::eventFilter(watched, event);
     }
@@ -295,6 +316,14 @@ private:
         }
         m_rememberFolder = true;
         updateActions();
+        refresh(true);
+    }
+
+    void refreshPanel()
+    {
+        if (m_panel->isVisible() && m_pages->currentWidget() == m_folderList) {
+            m_folderList->refresh();
+        }
         refresh(true);
     }
 
@@ -353,6 +382,14 @@ private:
 
     void updateStatus()
     {
+        QWidget *page = m_repositories.isEmpty() ? static_cast<QWidget *>(m_folderList) : m_tree;
+        if (m_pages->currentWidget() != page) {
+            m_pages->setCurrentWidget(page);
+            if (m_folderList->isVisible()) {
+                m_folderList->refresh();
+            }
+        }
+
         m_status->setToolTip(m_folder);
         if (m_folder.isEmpty()) {
             m_status->setText(i18n("Select a repository folder to see Git status."));
@@ -520,19 +557,19 @@ private:
         return result;
     }
 
-    bool hasStaged(const QString &root) const
+    int stagedCount(const QString &root) const
     {
         for (int i = 0; i < m_tree->topLevelItemCount(); ++i) {
             const auto *repo = m_tree->topLevelItem(i);
             if (itemRoot(repo) == root) {
                 for (int j = 0; j < repo->childCount(); ++j) {
                     if (itemGroup(repo->child(j)) == Group::Staged) {
-                        return true;
+                        return repo->child(j)->childCount();
                     }
                 }
             }
         }
-        return false;
+        return 0;
     }
 
     void updateActions()
@@ -541,8 +578,9 @@ private:
         const bool ready = !m_command && !m_refreshAfterCommand;
         m_stage->setEnabled(ready && !chosen.stage.isEmpty());
         m_unstage->setEnabled(ready && !chosen.unstage.isEmpty());
-        m_commit->setEnabled(ready && hasStaged(chosen.root));
-        m_refresh->setEnabled(!m_command && !m_folder.isEmpty());
+        m_commit->setEnabled(ready && stagedCount(chosen.root) > 0);
+        m_refresh->setEnabled(!m_command);
+        m_currentFileHistory->setEnabled(!m_command);
     }
 
     void showMenu(const QPoint &point)
@@ -556,7 +594,9 @@ private:
         }
 
         QMenu menu(m_tree);
-        if (item->data(0, PathRole).isValid()) {
+        const QByteArray path = item->data(0, PathRole).toByteArray();
+        const QString root = itemRoot(item);
+        if (!path.isEmpty()) {
             auto *diff = menu.addAction(i18n("Show Diff"));
             diff->setEnabled(!m_command);
             connect(diff, &QAction::triggered, this, [this, key = itemKey(item)] {
@@ -567,6 +607,12 @@ private:
                     }
                 }
             });
+            auto *history = menu.addAction(i18n("Show File History…"));
+            connect(history, &QAction::triggered, this, [this, root, path] { openHistory(root, path); });
+            menu.addSeparator();
+        } else if (itemGroup(item) == Group::Repository) {
+            auto *history = menu.addAction(i18n("Show Branch History…"));
+            connect(history, &QAction::triggered, this, [this, root] { openHistory(root); });
             menu.addSeparator();
         }
         menu.addAction(m_stage);
@@ -598,15 +644,82 @@ private:
     void commit()
     {
         const QString root = selection().root;
-        if (!hasStaged(root)) {
+        const int count = stagedCount(root);
+        if (!count || m_command || m_commitDialog) {
             return;
         }
-        bool accepted = false;
-        const QString message = QInputDialog::getMultiLineText(m_panel, i18n("Commit Staged Changes"),
-                                                              i18n("Commit message for %1", root), {}, &accepted);
-        if (accepted && !message.trimmed().isEmpty()) {
-            runCommand(root, {QStringLiteral("commit"), QStringLiteral("-F"), QStringLiteral("-")}, message.toUtf8(), {}, true);
+
+        auto *dialog = new CommitDialog(root, count, m_panel);
+        m_commitDialog = dialog;
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        connect(dialog, &CommitDialog::commitRequested, this, [this, dialog, root](const QString &message) {
+            if (m_command) {
+                return;
+            }
+            dialog->setSubmitting(true);
+            const QPointer<CommitDialog> activeDialog(dialog);
+            runCommand(root, {QStringLiteral("commit"), QStringLiteral("-F"), QStringLiteral("-")}, message.toUtf8(),
+                       [activeDialog](const QByteArray &) {
+                if (activeDialog) {
+                    activeDialog->accept();
+                }
+            }, true, false, [activeDialog](const QString &error) {
+                if (activeDialog) {
+                    activeDialog->showFailure(error);
+                }
+            });
+        });
+        dialog->open();
+    }
+
+    void showCurrentFileHistory()
+    {
+        const auto *view = m_window->activeView();
+        if (!view || !view->document()->url().isLocalFile()) {
+            showError(i18n("Open a local file to see its Git history."));
+            return;
         }
+        const QFileInfo file(view->document()->url().toLocalFile());
+        const QString directory = file.dir().canonicalPath();
+        if (directory.isEmpty()) {
+            showError(i18n("The file’s directory could not be opened."));
+            return;
+        }
+        runCommand(directory, {QStringLiteral("rev-parse"), QStringLiteral("--show-toplevel")}, {},
+                   [this, path = QDir(directory).filePath(file.fileName())](const QByteArray &output) {
+            const QString root = QString::fromUtf8(output.chopped(1));
+            const QString relativePath = QDir(root).relativeFilePath(path);
+            if (root.isEmpty() || QDir::isAbsolutePath(relativePath) || relativePath.startsWith(QLatin1String("../"))) {
+                showError(i18n("The file is outside the Git worktree."));
+                return;
+            }
+            openHistory(root, relativePath.toUtf8());
+        }, false);
+    }
+
+    void openHistory(const QString &root, const QByteArray &path = {})
+    {
+        const QString name = QString::fromUtf8(path);
+        if (name.toUtf8() != path) {
+            showError(i18n("This file name cannot be passed to Git as text."));
+            return;
+        }
+        const QByteArray key = root.toUtf8() + '\0' + path;
+        auto *tab = m_historyTabs.value(key).data();
+        if (!tab) {
+            auto widget = std::make_unique<HistoryWidget>(root, name,
+                [this](const QByteArray &patchKey, const QString &title, const QString &label, const QString &comparison, const QByteArray &patch) {
+                    openDiffTab(patchKey, title, label, comparison, patch);
+                });
+            if (!m_window->addWidget(widget.get())) {
+                showError(i18n("Kate could not open the history tab."));
+                return;
+            }
+            tab = widget.release();
+            m_historyTabs.insert(key, tab);
+            tab->refresh();
+        }
+        m_window->activateWidget(tab);
     }
 
     void showDiff(const QTreeWidgetItem *item)
@@ -687,7 +800,8 @@ private:
     }
 
     void runCommand(const QString &root, const QStringList &arguments, const QByteArray &input,
-                    const std::function<void(const QByteArray &)> &success, bool changesStatus, bool diffExitCode = false)
+                    const std::function<void(const QByteArray &)> &success, bool changesStatus, bool diffExitCode = false,
+                    const std::function<void(const QString &)> &failure = {})
     {
         if (m_command) {
             return;
@@ -700,13 +814,20 @@ private:
             process->write(input);
             process->closeWriteChannel();
         });
-        connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
+        const auto reportFailure = [this, failure](const QString &error) {
+            if (failure) {
+                failure(error);
+            } else {
+                showError(error);
+            }
+        };
+        connect(process, &QProcess::errorOccurred, this, [this, process, reportFailure](QProcess::ProcessError error) {
             if (error == QProcess::FailedToStart) {
-                showError(process->errorString());
+                reportFailure(process->errorString());
                 commandDone(process);
             }
         });
-        connect(process, &QProcess::finished, this, [this, process, success, diffExitCode](int code, QProcess::ExitStatus status) {
+        connect(process, &QProcess::finished, this, [this, process, success, diffExitCode, reportFailure](int code, QProcess::ExitStatus status) {
             const QByteArray output = process->readAllStandardOutput();
             if (status == QProcess::NormalExit && (code == 0 || (code == 1 && diffExitCode && !output.isEmpty()))) {
                 if (success) {
@@ -714,7 +835,7 @@ private:
                 }
             } else {
                 const QString error = QString::fromUtf8(process->readAllStandardError()).trimmed();
-                showError(error.isEmpty() ? i18n("Git exited with code %1.", code) : error);
+                reportFailure(error.isEmpty() ? i18n("Git exited with code %1.", code) : error);
             }
             commandDone(process);
         });
@@ -739,12 +860,17 @@ private:
     KTextEditor::MainWindow *const m_window;
     QWidget *const m_panel;
     QHash<QByteArray, QPointer<DiffWidget>> m_diffTabs;
+    QHash<QByteArray, QPointer<HistoryWidget>> m_historyTabs;
+    QPointer<CommitDialog> m_commitDialog;
+    QStackedWidget *m_pages = nullptr;
     QTreeWidget *m_tree = nullptr;
+    FolderList *m_folderList = nullptr;
     QLabel *m_status = nullptr;
     QAction *m_stage = nullptr;
     QAction *m_unstage = nullptr;
     QAction *m_commit = nullptr;
     QAction *m_refresh = nullptr;
+    QAction *m_currentFileHistory = nullptr;
     QProcess *m_command = nullptr;
     bool m_commandChangesStatus = false;
     bool m_refreshAfterCommand = false;

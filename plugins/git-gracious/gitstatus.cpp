@@ -93,6 +93,15 @@ QStringList gitArguments(const QStringList &arguments)
     return QStringList{QStringLiteral("--no-pager"), QStringLiteral("--literal-pathspecs")} + arguments;
 }
 
+QString displayPath(const QByteArray &path)
+{
+    QString name = QString::fromUtf8(path);
+    name.replace(QLatin1Char('\n'), QStringLiteral("\\n"));
+    name.replace(QLatin1Char('\r'), QStringLiteral("\\r"));
+    name.replace(QLatin1Char('\t'), QStringLiteral("\\t"));
+    return name;
+}
+
 bool isGitWorktree(const QString &folder)
 {
     if (!hasGitMarker(folder)) {

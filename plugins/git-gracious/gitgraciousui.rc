@@ -1,0 +1,9 @@
+<!DOCTYPE gui SYSTEM "kpartgui.dtd">
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<gui name="kateplugins_git_gracious" version="1">
+    <MenuBar>
+        <Menu name="tools">
+            <Action name="kateplugins_git_gracious_current_file_history"/>
+        </Menu>
+    </MenuBar>
+</gui>
