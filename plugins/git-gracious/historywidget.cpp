@@ -5,16 +5,20 @@
 
 #include <KLocalizedString>
 
+#include <QApplication>
 #include <QComboBox>
 #include <QDir>
 #include <QFileInfo>
 #include <QHeaderView>
 #include <QLabel>
+#include <QListWidget>
+#include <QPainter>
 #include <QPlainTextEdit>
 #include <QProcess>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSplitter>
+#include <QStyledItemDelegate>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
@@ -27,7 +31,55 @@ namespace
 constexpr int pageSize = 100;
 constexpr char localPrefix[] = "refs/heads/";
 constexpr char remotePrefix[] = "refs/remotes/";
-enum { ObjectRole = Qt::UserRole, MessageRole, PathsRole };
+enum { ObjectRole = Qt::UserRole, ShortObjectRole, MessageRole, PathsRole };
+
+class CommitDelegate final : public QStyledItemDelegate
+{
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &) const override
+    {
+        return {0, 2 * option.fontMetrics.height() + 2 * verticalPadding};
+    }
+
+    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        QStyleOptionViewItem row(option);
+        initStyleOption(&row, index);
+        const auto *style = row.widget ? row.widget->style() : QApplication::style();
+        const QString text = index.data(Qt::DisplayRole).toString();
+        const int separator = text.indexOf(u'\n');
+        const QString subject = text.left(separator);
+        const QString metadata = text.mid(separator + 1);
+        const QRect textRect = style->subElementRect(QStyle::SE_ItemViewItemText, &row, row.widget).adjusted(6, 0, -6, 0);
+        row.text.clear();
+        style->drawControl(QStyle::CE_ItemViewItem, &row, painter, row.widget);
+
+        const int lineHeight = row.fontMetrics.height();
+        QRect line(textRect.left(), row.rect.top() + verticalPadding, textRect.width(), lineHeight);
+        const bool enabled = row.state.testFlag(QStyle::State_Enabled);
+        const bool selected = row.state.testFlag(QStyle::State_Selected);
+        const auto alignment = QStyle::visualAlignment(row.direction, Qt::AlignVCenter | Qt::AlignLeading);
+        QFont subjectFont(row.font);
+        subjectFont.setBold(true);
+        painter->save();
+        painter->setClipRect(row.rect, Qt::IntersectClip);
+        painter->setFont(subjectFont);
+        style->drawItemText(painter, line, alignment, row.palette, enabled,
+                            QFontMetrics(subjectFont).elidedText(subject, row.textElideMode, line.width()),
+                            selected ? QPalette::HighlightedText : QPalette::Text);
+        line.translate(0, lineHeight);
+        painter->setFont(row.font);
+        style->drawItemText(painter, line, alignment, row.palette, enabled,
+                            row.fontMetrics.elidedText(metadata, row.textElideMode, line.width()),
+                            selected ? QPalette::HighlightedText : QPalette::PlaceholderText);
+        painter->restore();
+    }
+
+private:
+    static constexpr int verticalPadding = 5;
+};
 
 QStringList showArguments()
 {
@@ -64,39 +116,37 @@ HistoryWidget::HistoryWidget(const QString &root, const QString &path, OpenPatch
     toolbar->addWidget(m_more);
     layout->addLayout(toolbar);
 
-    auto *splitter = new QSplitter(Qt::Vertical, this);
-    m_commits = new QTreeWidget(splitter);
+    auto *splitter = new QSplitter(Qt::Horizontal, this);
+    splitter->setChildrenCollapsible(false);
+    m_commits = new QListWidget(splitter);
     m_commits->setAccessibleName(i18n("Commits"));
-    m_commits->setHeaderLabels({i18n("Subject"), i18n("Author"), i18n("Date"), i18n("Commit")});
-    m_commits->setRootIsDecorated(false);
-    m_commits->setUniformRowHeights(true);
+    m_commits->setItemDelegate(new CommitDelegate(m_commits));
+    m_commits->setUniformItemSizes(true);
     m_commits->setAlternatingRowColors(true);
-    m_commits->header()->setStretchLastSection(false);
-    m_commits->header()->setSectionResizeMode(0, QHeaderView::Stretch);
-    for (int column = 1; column < m_commits->columnCount(); ++column) {
-        m_commits->header()->setSectionResizeMode(column, QHeaderView::ResizeToContents);
-    }
+    m_commits->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 
-    auto *detail = new QWidget(splitter);
-    auto *detailLayout = new QVBoxLayout(detail);
+    m_details = new QWidget(splitter);
+    auto *detailLayout = new QVBoxLayout(m_details);
     detailLayout->setContentsMargins(0, 0, 0, 0);
-    m_message = new QPlainTextEdit(detail);
+    m_message = new QPlainTextEdit(m_details);
     m_message->setAccessibleName(i18n("Full commit message"));
     m_message->setReadOnly(true);
     detailLayout->addWidget(m_message, 1);
 
-    m_files = new QTreeWidget(detail);
+    m_files = new QTreeWidget(m_details);
     m_files->setHeaderLabels({i18n("Changed File"), i18n("Status")});
     m_files->setRootIsDecorated(false);
     m_files->header()->setStretchLastSection(false);
     m_files->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     m_files->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
-    detailLayout->addWidget(m_files, 1);
-    m_showPatch = new QPushButton(i18n("Show Diff"), detail);
+    detailLayout->addWidget(m_files, 3);
+    m_showPatch = new QPushButton(i18n("Show Diff"), m_details);
     detailLayout->addWidget(m_showPatch, 0, Qt::AlignLeft);
 
     splitter->setStretchFactor(0, 1);
     splitter->setStretchFactor(1, 1);
+    splitter->setSizes({360, 540});
+    m_details->hide();
     layout->addWidget(splitter, 1);
     m_status = new QLabel(this);
     m_status->setTextFormat(Qt::PlainText);
@@ -107,7 +157,7 @@ HistoryWidget::HistoryWidget(const QString &root, const QString &path, OpenPatch
     connect(m_refresh, &QPushButton::clicked, this, &HistoryWidget::refresh);
     connect(m_more, &QPushButton::clicked, this, &HistoryWidget::loadCommits);
     connect(m_branches, &QComboBox::currentIndexChanged, this, &HistoryWidget::selectBranch);
-    connect(m_commits, &QTreeWidget::currentItemChanged, this, &HistoryWidget::selectCommit);
+    connect(m_commits, &QListWidget::itemSelectionChanged, this, &HistoryWidget::selectCommit);
     connect(m_files, &QTreeWidget::currentItemChanged, this, &HistoryWidget::updateControls);
     connect(m_files, &QTreeWidget::itemActivated, this, &HistoryWidget::showPatch);
     connect(m_showPatch, &QPushButton::clicked, this, [this] { showPatch(m_files->currentItem()); });
@@ -171,8 +221,11 @@ void HistoryWidget::refresh()
 
 void HistoryWidget::selectBranch()
 {
-    m_commits->clear();
-    clearDetails();
+    {
+        const QSignalBlocker blocker(m_commits);
+        m_commits->clear();
+    }
+    selectCommit();
     m_hasMore = false;
     m_tip = m_branches->currentData().toString();
     m_historyPath = m_path;
@@ -216,7 +269,7 @@ void HistoryWidget::loadCommits()
     if (m_tip.isEmpty()) {
         return;
     }
-    const int loaded = m_commits->topLevelItemCount();
+    const int loaded = m_commits->count();
     // --skip with --follow can omit the rename events needed to find earlier commits.
     const int skip = m_historyPath.isEmpty() ? loaded : 0;
     QStringList args{QStringLiteral("log"), QStringLiteral("--no-patch"), QStringLiteral("--no-notes"),
@@ -240,46 +293,51 @@ void HistoryWidget::loadCommits()
         for (int row = loaded - skip; row < count && row < loaded - skip + pageSize; ++row) {
             const qsizetype start = row * 6;
             const QString object = QString::fromLatin1(fields.at(start));
-            auto *item = new QTreeWidgetItem(m_commits, {QString::fromUtf8(fields.at(start + 4)), QString::fromUtf8(fields.at(start + 2)),
-                                                         QString::fromLatin1(fields.at(start + 3)), QString::fromLatin1(fields.at(start + 1))});
-            item->setData(0, ObjectRole, object);
-            item->setData(0, MessageRole, QString::fromUtf8(fields.at(start + 5)));
-            item->setToolTip(0, item->text(0));
-            item->setToolTip(3, object);
+            const QString shortObject = QString::fromLatin1(fields.at(start + 1));
+            const QString author = QString::fromUtf8(fields.at(start + 2));
+            const QString date = QString::fromLatin1(fields.at(start + 3));
+            const QString subject = QString::fromUtf8(fields.at(start + 4));
+            const QString metadata = i18n("%1 · %2 · %3", date, author, shortObject);
+            auto *item = new QListWidgetItem(subject + u'\n' + metadata, m_commits);
+            item->setData(ObjectRole, object);
+            item->setData(ShortObjectRole, shortObject);
+            item->setData(MessageRole, QString::fromUtf8(fields.at(start + 5)));
+            item->setToolTip(QStringLiteral("<qt>%1<br>%2</qt>").arg(subject.toHtmlEscaped(),
+                                                                     i18n("%1 · %2 · %3", date, author, object).toHtmlEscaped()));
         }
-        if (m_commits->topLevelItemCount() == 0) {
+        if (m_commits->count() == 0) {
             m_status->setText(m_path.isEmpty() ? i18n("This branch has no commits.") : i18n("No commits found for this file on the selected branch."));
-        } else if (loaded == 0) {
-            m_commits->setCurrentItem(m_commits->topLevelItem(0));
         }
     });
 }
 
-void HistoryWidget::clearDetails()
+QListWidgetItem *HistoryWidget::selectedCommit() const
 {
-    m_detailObject.clear();
-    m_message->clear();
-    m_files->clear();
+    return m_commits->selectedItems().value(0);
 }
 
-void HistoryWidget::selectCommit(QTreeWidgetItem *item)
+void HistoryWidget::selectCommit()
 {
+    const auto *item = selectedCommit();
+    m_details->setVisible(item != nullptr);
+    m_detailObject.clear();
+    m_files->clear();
+    if (!item) {
+        m_message->clear();
+        return;
+    }
+
+    m_message->setPlainText(item->data(MessageRole).toString());
     if (m_process) {
         return;
     }
-    clearDetails();
-    if (!item) {
-        return;
-    }
-
-    m_message->setPlainText(item->data(0, MessageRole).toString());
-    const QString object = item->data(0, ObjectRole).toString();
+    const QString object = item->data(ObjectRole).toString();
     m_detailObject = object;
     QStringList args = showArguments();
     args.append({QStringLiteral("--name-status"), QStringLiteral("-z"), object, QStringLiteral("--")});
     runGit(args, [this, object](const QByteArray &output) {
-        const auto *current = m_commits->currentItem();
-        if (!current || current->data(0, ObjectRole).toString() != object) {
+        const auto *current = selectedCommit();
+        if (!current || current->data(ObjectRole).toString() != object) {
             return;
         }
         const auto fields = output.split('\0');
@@ -305,11 +363,12 @@ void HistoryWidget::selectCommit(QTreeWidgetItem *item)
 
 void HistoryWidget::showPatch(QTreeWidgetItem *item)
 {
-    if (m_process || !item || !m_commits->currentItem()) {
+    const auto *commit = selectedCommit();
+    if (m_process || !item || !commit) {
         return;
     }
-    const QString object = m_commits->currentItem()->data(0, ObjectRole).toString();
-    const QString shortObject = m_commits->currentItem()->text(3);
+    const QString object = commit->data(ObjectRole).toString();
+    const QString shortObject = commit->data(ShortObjectRole).toString();
     const auto paths = item->data(0, PathsRole).value<QList<QByteArray>>();
     QStringList args = showArguments();
     args.append({QStringLiteral("--patch"), QStringLiteral("--output-indicator-old=-"), QStringLiteral("--output-indicator-new=+"),
@@ -365,9 +424,9 @@ void HistoryWidget::runGit(const QStringList &arguments, std::function<void(cons
         } else {
             m_status->setText(error.isEmpty() ? i18n("Git exited with code %1.", code) : error);
         }
-        const auto *current = m_commits->currentItem();
-        if (!m_process && current && current->data(0, ObjectRole).toString() != m_detailObject) {
-            selectCommit(m_commits->currentItem());
+        const auto *current = selectedCommit();
+        if (!m_process && current && current->data(ObjectRole).toString() != m_detailObject) {
+            selectCommit();
         }
         updateControls();
     });

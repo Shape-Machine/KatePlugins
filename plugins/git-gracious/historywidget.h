@@ -8,6 +8,8 @@
 
 class QComboBox;
 class QLabel;
+class QListWidget;
+class QListWidgetItem;
 class QPlainTextEdit;
 class QProcess;
 class QPushButton;
@@ -30,9 +32,9 @@ public:
 private:
     void selectBranch();
     void loadCommits();
-    void selectCommit(QTreeWidgetItem *item);
+    QListWidgetItem *selectedCommit() const;
+    void selectCommit();
     void showPatch(QTreeWidgetItem *item);
-    void clearDetails();
     void updateControls();
     void runGit(const QStringList &arguments, std::function<void(const QByteArray &)> success, bool allowMissingHead = false);
 
@@ -43,7 +45,8 @@ private:
     QString m_tip;
     QString m_detailObject;
     QComboBox *m_branches;
-    QTreeWidget *m_commits;
+    QListWidget *m_commits;
+    QWidget *m_details;
     QTreeWidget *m_files;
     QPlainTextEdit *m_message;
     QLabel *m_status;
